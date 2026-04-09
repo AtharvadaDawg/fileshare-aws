@@ -1,0 +1,168 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FileShare</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #0f0f0f;
+      color: #fff;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+    }
+    .card {
+      background: #1a1a1a;
+      border: 2px dashed #333;
+      border-radius: 16px;
+      padding: 48px;
+      text-align: center;
+      width: 440px;
+      transition: border-color 0.2s;
+    }
+    .card.dragover { border-color: #4ade80; }
+    h1 { font-size: 2rem; margin-bottom: 8px; }
+    .subtitle { color: #666; margin-bottom: 32px; font-size: 0.95rem; }
+    input[type="file"] { display: none; }
+    .upload-btn {
+      background: #fff;
+      color: #000;
+      padding: 12px 32px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 1rem;
+      display: inline-block;
+      transition: background 0.2s;
+    }
+    .upload-btn:hover { background: #e5e5e5; }
+    #drop-area { margin-top: 16px; color: #444; font-size: 0.85rem; }
+    #progress-wrap { margin-top: 24px; display: none; }
+    .progress-bar-bg {
+      background: #2a2a2a;
+      border-radius: 99px;
+      height: 6px;
+      overflow: hidden;
+    }
+    .progress-bar {
+      height: 6px;
+      background: #4ade80;
+      width: 0%;
+      transition: width 0.3s;
+      border-radius: 99px;
+    }
+    #status { margin-top: 10px; color: #666; font-size: 0.85rem; }
+    #result {
+      margin-top: 24px;
+      background: #111;
+      padding: 16px;
+      border-radius: 10px;
+      display: none;
+    }
+    #result p { color: #888; font-size: 0.8rem; margin-bottom: 8px; }
+    #link {
+      color: #4ade80;
+      word-break: break-all;
+      font-size: 0.9rem;
+      font-family: monospace;
+    }
+    #copy {
+      margin-top: 12px;
+      background: #4ade80;
+      color: #000;
+      border: none;
+      padding: 8px 24px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    #copy:hover { background: #22c55e; }
+    .expiry { margin-top: 10px; color: #555; font-size: 0.78rem; }
+  </style>
+</head>
+<body>
+  <div class="card" id="card">
+    <h1>⚡ FileShare</h1>
+    <p class="subtitle">Upload a file. Get a link. Gone in 24hrs.</p>
+    <label for="fileInput" class="upload-btn">Choose File</label>
+    <input type="file" id="fileInput" onchange="handleUpload(this.files[0])">
+    <p id="drop-area">or drag and drop here</p>
+    <div id="progress-wrap">
+      <div class="progress-bar-bg">
+        <div class="progress-bar" id="progress-bar"></div>
+      </div>
+      <p id="status">Preparing upload...</p>
+    </div>
+    <div id="result">
+      <p>Your shareable link:</p>
+      <p id="link"></p>
+      <button id="copy" onclick="copyLink()">Copy Link</button>
+      <p class="expiry">This link expires in 24 hours</p>
+    </div>
+  </div>
+
+  <script>
+    const API = 'https://9rmcpxspw4.execute-api.ap-south-1.amazonaws.com/prod';
+    let shareLink = '';
+
+    const card = document.getElementById('card');
+    card.addEventListener('dragover', e => { e.preventDefault(); card.classList.add('dragover'); });
+    card.addEventListener('dragleave', () => card.classList.remove('dragover'));
+    card.addEventListener('drop', e => {
+      e.preventDefault();
+      card.classList.remove('dragover');
+      if (e.dataTransfer.files[0]) handleUpload(e.dataTransfer.files[0]);
+    });
+
+    async function handleUpload(file) {
+      if (!file) return;
+      document.getElementById('progress-wrap').style.display = 'block';
+      document.getElementById('result').style.display = 'none';
+      setProgress(10, 'Getting upload URL...');
+
+      try {
+        const res = await fetch(API + '/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: file.name })
+        });
+        const data = await res.json();
+        setProgress(40, 'Uploading to S3...');
+
+        const uploadRes = await fetch(data.uploadUrl, {
+          method: 'PUT',
+          body: file
+        });
+
+        if (!uploadRes.ok) throw new Error('S3 upload failed: ' + uploadRes.status);
+
+        setProgress(100, 'Done!');
+        shareLink = API + data.shareLink;
+        document.getElementById('link').textContent = shareLink;
+        document.getElementById('result').style.display = 'block';
+        document.getElementById('status').textContent = '';
+      } catch (err) {
+        console.error('Upload error:', err);
+        document.getElementById('status').textContent = 'Error: ' + err.message;
+      }
+    }
+
+    function setProgress(pct, msg) {
+      document.getElementById('progress-bar').style.width = pct + '%';
+      document.getElementById('status').textContent = msg;
+    }
+
+    function copyLink() {
+      navigator.clipboard.writeText(shareLink);
+      const btn = document.getElementById('copy');
+      btn.textContent = 'Copied!';
+      setTimeout(() => btn.textContent = 'Copy Link', 2000);
+    }
+  </script>
+</body>
+</html>
